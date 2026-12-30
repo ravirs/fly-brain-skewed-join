@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Fly brain skewed join</title>
+<meta name="claude:search" content="An interactive explainer about data skew in Apache Spark, using the public wiring diagram of a fruit fly brain. The reader switches a dot map of the brain between rows in and rows out, and moves a slider to split the busiest neurons across tasks. Paper-style page with dark ink and red accents.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A two-hop self-join on the fruit fly brain, measured task by task in Spark. The input is balanced. The output is not.">
+<link rel="canonical" href="https://ravirs.github.io/fly-brain-skewed-join/">
+<meta property="og:title" content="Two neurons do a fifth of the work">
+<meta property="og:description" content="A self-join on the fruit fly brain, measured task by task in Spark.">
+<meta property="og:url" content="https://ravirs.github.io/fly-brain-skewed-join/">
+<meta property="og:image" content="https://ravirs.github.io/fly-brain-skewed-join/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Source+Sans+3:wght@400;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf7f0,#191815);--ink:light-dark(#1d1d1b,#f1ede2);--mut:light-dark(#66635b,#aca798);--line:light-dark(#d5d0c3,#403d36);--red:light-dark(#c8321f,#f0624c);--soft:light-dark(#f0ebdf,#24221e);--dot:light-dark(#8b8880,#8d897e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1080px;margin:auto;padding:clamp(28px,5vw,60px) max(16px,4vw)}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;margin:0 0 14px;text-wrap:balance}
+h1{font-size:clamp(34px,5.6vw,52px)}h2{font-size:clamp(25px,3.4vw,34px)}
+p{max-width:66ch;margin:0 0 14px}section{border-top:1px solid var(--line);margin-top:44px;padding-top:36px}
+.mut,small{color:var(--mut)}small{font-size:14px;display:block;max-width:80ch}a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+fieldset{border:0;padding:0;margin:20px 0 6px;display:flex;flex-wrap:wrap;gap:8px}
+fieldset label{position:relative;cursor:pointer}fieldset input{position:absolute;opacity:0;inset:0}
+fieldset span{display:flex;align-items:center;min-height:44px;padding:0 18px;border:1.5px solid var(--ink);border-radius:3px;font-weight:600}
+fieldset input:checked+span{background:var(--ink);color:var(--bg)}fieldset input:focus-visible+span,input[type=range]:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+#brain{display:block;width:100%;aspect-ratio:1000/500}
+.note{font:600 25px/1.15 Caveat,cursive;min-height:58px;max-width:none;margin:0}
+.red{color:var(--red)}
+.bars{display:flex;align-items:flex-end;height:170px;gap:1px;border-bottom:1.5px solid var(--ink)}.bars i{flex:1;background:var(--dot);min-height:1px}.bars i.hot{background:var(--red)}
+#in{height:80px}h3{font-size:17px;margin:22px 0 8px;display:flex;flex-wrap:wrap;gap:0 14px;justify-content:space-between}h3 b{font-weight:400;color:var(--mut)}
+.slide{background:var(--soft);padding:16px 18px;margin-top:24px}.slide label{font-weight:600;display:block}input[type=range]{width:100%;height:44px;accent-color:var(--red);margin:0}
+.row{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:4px 20px;align-items:center;padding:9px 0}.row div{display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap}.row i{height:26px;background:var(--red);flex:none}.row.ok i{background:var(--dot)}
+pre{overflow-x:auto;background:var(--soft);padding:16px 18px;font:14px/1.55 ui-monospace,Menlo,monospace}li{margin-bottom:8px;max-width:70ch}ul{padding-left:20px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.note{font-size:22px}}
+</style></head><body><main>
+<h1>Two neurons do a fifth of the work</h1>
+<p>The wiring of a whole fruit fly brain is public data. As a table, each row says neuron A connects to neuron B. Join it to itself and you get every two-step route, A to B to C. Going in, the work looks evenly spread. Coming out, two neurons produce 22% of the rows.</p>
+<fieldset id="view"><label><input type="radio" name="v" value="in" id="v-in"><span>Rows into the join</span></label><label><input type="radio" name="v" value="out" id="v-out" checked><span>Rows out of the join</span></label></fieldset>
+<canvas id="brain" role="img" aria-label="Dot map of the fly brain. Each dot is one neuron, sized by its share of the join's rows."></canvas>
+<p class="note" id="say">Loading 139,248 neurons…</p>
+<small>Each dot is a neuron at its cell body, and its area is its share of the rows. Both views use the same total amount of ink. The eight busiest neurons are drawn at the centre of the neurons that feed them.</small>
+
+<section><h2>Spark’s 200 tasks look balanced until they start writing</h2>
+<p>Spark sends every row for the same middle neuron to the same task. A neuron with 5,080 inputs and 6,399 outputs brings 11,479 rows, which is nothing unusual for a task. But every input pairs with every output, so it writes 5,080 × 6,399 = 32.5 million rows.</p>
+<h3>Rows read by each task <b id="inN"></b></h3><div class="bars" id="in"></div>
+<h3>Rows written by each task <b id="outN"></b></h3><div class="bars" id="out"></div>
+<div class="slide"><label for="salt">Split each busy neuron into <span id="sN">1 piece</span></label><input type="range" id="salt" min="0" max="7" value="0"><div class="mut" id="cost"></div></div>
+<small style="margin-top:12px">Every slider position is a real Spark run, not a simulation. All eight returned the same 285,584,422 rows and the same checksum.</small></section>
+
+<section><h2>More partitions barely helped</h2>
+<p>Hashing can move a neuron to another task, but it can’t cut one in half. Going from 200 to 800 partitions left the largest task almost as big. Spark’s automatic skew handling never stepped in either: it looks for tasks whose input is more than five times the median, and here the largest was 1.5 times.</p>
+<h3>Rows written by the largest task</h3><div id="fix"></div>
+<small>For the automatic test, the minimum size was lowered from 256 MB to 100 KB, because this table is small, and merging of small partitions was turned off. The five-times rule was left at its default. Lowering that rule to 1.2 made it work, so the feature is fine. It just measures bytes in, not rows out.</small></section>
+
+<section><h2>The fix is to split the neuron yourself</h2>
+<p>This is called salting. Give each incoming row of a busy neuron one of 32 labels, and copy its outgoing rows once per label. Each pair still meets exactly once, but in 32 places instead of one. Only 14 of 134,181 connected neurons needed it, and the join read 19% more rows.</p>
+<pre><code>S = 32
+hot = F.col("b").isin(hot_neurons)   # inputs × outputs over 1.5 million
+
+left  = left.withColumn("salt",
+    F.when(hot, F.pmod(F.xxhash64("a"), F.lit(S))).otherwise(0).cast("int"))
+right = right.withColumn("salt", F.explode(
+    F.when(hot, F.sequence(F.lit(0), F.lit(S - 1)))
+     .otherwise(F.array(F.lit(0)))))
+
+paths = left.join(right, ["b", "salt"])</code></pre>
+<p>You can find these keys before running the join. Count the rows per key on each side and multiply. That product is the output size, and it takes two cheap group-bys.</p></section>
+
+<section><h2>What this does and doesn’t show</h2>
+<ul><li>The runs used Spark 4.0.1 on one four-core machine. The whole join takes a few seconds there, and salting did not make it clearly faster. The slowest task fell from about 0.5 to 0.2 seconds. The imbalance matters when tasks run side by side on a cluster and everyone waits for the last one.</li>
+<li>With all of Spark’s defaults on, this small table is merged into four tasks and the problem is hidden. Merging was off here so that each task could be seen.</li>
+<li>If you only need the number of routes, skip the join. Inputs × outputs, summed, gives the same 285,584,422.</li>
+<li>A connection here means at least five synapses, the usual cutoff for this dataset. That keeps 2.7 million of 15.1 million connected pairs. Without the cutoff the join would write 4.6 billion rows, and the same two neurons would account for 4.3%.</li>
+<li>Both neurons are the same type, called CT1, with one on each side of the brain. A Max Planck team reported that <a href="https://www.mpg.de/13377510/multitasking-with-perfection-nerve-cell-works-like-1400-individual-cells">one CT1 works like 1,400 individual cells</a>. Many routes through a neuron are not proof that signals travel along all of them.</li></ul>
+<small>Data: FlyWire connectome, release 783, <a href="https://doi.org/10.5281/zenodo.10676866">CC BY 4.0</a>, from <a href="https://doi.org/10.1038/s41586-024-07558-y">Dorkenwald et al. 2024</a>. Neuron types and positions from <a href="https://doi.org/10.1038/s41586-024-07686-5">Schlegel et al. 2024</a>. Connections were filtered, joined and redrawn for this page. Read from a <a href="https://huggingface.co/datasets/SLOP011/flywire-fafb-connectome">repackaged copy</a> that matches the pair table in the <a href="https://github.com/philshiu/Drosophila_brain_model">Shiu et al. brain model</a> row for row. By <a href="https://ravirs.github.io/">Ravindra Sawant</a>. <a href="https://github.com/ravirs/fly-brain-skewed-join">Code and results on GitHub</a>. Related project: <a href="https://ravirs.github.io/flint/">Flint</a>, a small batch engine with salted joins.</small></section>
+</main><script>{
+const $=i=>document.getElementById(i),M=n=>(n/1e6).toFixed(1)+' million',cv=$('brain'),SAY={
+in:'Rows in: the two busiest neurons are 0.4% of the ink. You would never pick them out.',
+out:'Rows out: the same two neurons are 22% of the ink.'};
+let N,T;
+function brain(){if(!N)return;const v=document.querySelector('[name=v]:checked').value,w=cv.clientWidth,h=w/2,r=Math.min(3,Math.max(2,devicePixelRatio||1)),g=cv.getContext('2d'),css=c=>{const s=document.createElement('i');s.style.color=`var(--${c})`;cv.after(s);const o=getComputedStyle(s).color;s.remove();return o};
+cv.width=w*r;cv.height=h*r;g.scale(w*r/1000,w*r/1000);const ink=css('ink'),red=css('red'),dot=css('dot'),n=N.x.length;
+g.fillStyle=dot;g.globalAlpha=.28;for(let k=0;k<n;k++)g.fillRect(N.x[k]-.4,N.y[k]+8.6,.8,.8);
+const val=k=>v=='in'?N.i[k]+N.o[k]:N.i[k]*N.o[k];let sum=0;for(let k=0;k<n;k++)sum+=val(k);
+for(let k=n-1;k>=0;k--){const a=val(k)/sum*150000;if(!a)continue;const R=Math.sqrt(a/Math.PI);g.fillStyle=k<2?red:ink;g.globalAlpha=k<2?.9:.55;if(R<.9)g.fillRect(N.x[k]-R*.886,N.y[k]+9-R*.886,R*1.772,R*1.772);else{g.beginPath();g.arc(N.x[k],N.y[k]+9,R,0,7);g.fill()}}
+$('say').textContent=SAY[v];$('say').className='note'+(v=='out'?' red':'')}
+function tasks(){if(!T)return;const s=2**$('salt').value,t=T[s],a=t.rowsIn,b=t.rowsOut,med=q=>{const z=[...q].sort((x,y)=>x-y);return(z[99]+z[100])/2},sum=q=>q.reduce((x,y)=>x+y),base=T[1],hot=new Set(base.rowsOut.map((x,i)=>[x,i]).sort((x,y)=>y[0]-x[0]).slice(0,2).map(x=>x[1]));
+const bars=(q,max)=>q.map((x,i)=>`<i style="height:${x/max*100}%"${s==1&&hot.has(i)?' class="hot"':''}></i>`).join('');
+$('in').innerHTML=bars(a,75000);$('out').innerHTML=bars(b,Math.max(...base.rowsOut));
+const mi=Math.max(...a),mo=Math.max(...b);$('inN').textContent=`largest ${mi.toLocaleString('en-US')}, ${(mi/med(a)).toFixed(1)}× the median`;$('outN').textContent=`largest ${M(mo)}, ${(mo/med(b)).toFixed(1)}× the median`;
+$('sN').textContent=s==1?'1 piece (no split)':s+' pieces';const ex=(sum(a)/sum(base.rowsIn)-1)*100;$('cost').textContent=s==1?'Move the slider to split the 14 busiest neurons.':`Cost: ${ex.toFixed(ex<1?1:0)}% more rows read by the join.`}
+$('fix').innerHTML=[['200 partitions, no fix',34.3],['800 partitions',32.7],['Automatic skew handling, 5× rule',34.3],['Automatic skew handling, 1.2× rule',9.3,1],['Salted into 32 pieces',4.2,1]].map(([a,b,ok])=>`<div class="row${ok?' ok':''}">${a}<div><i style="width:${b/34.3*68}%"></i>${b} million</div></div>`).join('');
+const load=f=>fetch(f).then(r=>{if(!r.ok)throw 0;return r.json()});
+load('neurons.json').then(d=>{N=d;brain()}).catch(()=>$('say').textContent='The neuron map could not load. Reload the page to try again.');
+load('tasks.json').then(d=>{T=d;tasks()}).catch(()=>$('cost').textContent='The task data could not load. Reload the page to try again.');
+$('view').addEventListener('change',brain);$('salt').addEventListener('input',tasks);
+const ro=new ResizeObserver(brain);ro.observe(cv);matchMedia('(prefers-color-scheme:dark)').addEventListener('change',brain);
+const mo=new MutationObserver(brain);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+}</script></body></html>
